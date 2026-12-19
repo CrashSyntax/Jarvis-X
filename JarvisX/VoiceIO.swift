@@ -9,8 +9,8 @@ enum AudioRoute {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(
             .playAndRecord,
-            mode: .voiceChat,
-            options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP]
+            mode: .default,
+            options: [.defaultToSpeaker, .allowBluetooth]
         )
         try session.setActive(true, options: .notifyOthersOnDeactivation)
         return preferGlassesMic(session)
@@ -18,24 +18,18 @@ enum AudioRoute {
 
     static func preferGlassesMic(_ session: AVAudioSession = .sharedInstance()) -> String {
         let inputs = session.availableInputs ?? []
-        let preferred: [AVAudioSession.Port] = [.bluetoothHFP, .bluetoothLE]
-        for kind in preferred {
-            if let input = inputs.first(where: { $0.portType == kind }) {
-                try? session.setPreferredInput(input)
-                return input.portName
+        if let headset = inputs.first(where: { $0.portType == .bluetoothHFP }) {
+            try? session.setPreferredInput(headset)
+            return headset.portName
+        }
+        if let phone = inputs.first(where: { $0.portType == .builtInMic }) {
+            try? session.setPreferredInput(phone)
+            let output = session.currentRoute.outputs.map(\.portName).joined(separator: ", ")
+            let lowered = output.lowercased()
+            if lowered.contains("ray") || lowered.contains("meta") {
+                return "iPhone mic. The glasses can speak, but their mic is not available."
             }
-        }
-        if let named = inputs.first(where: { port in
-            let name = port.portName.lowercased()
-            return name.contains("ray-ban") || name.contains("meta") || name.contains("rayban")
-        }) {
-            try? session.setPreferredInput(named)
-            return named.portName
-        }
-        let output = session.currentRoute.outputs.map(\.portName).joined(separator: ", ")
-        let lowered = output.lowercased()
-        if lowered.contains("ray") || lowered.contains("meta") {
-            return "iPhone mic. The glasses are speakers right now, not a mic."
+            return phone.portName
         }
         return session.currentRoute.inputs.first?.portName ?? "iPhone Microphone"
     }
@@ -71,9 +65,6 @@ final class Ear {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
-        if recognizer.supportsOnDeviceRecognition {
-            request.requiresOnDeviceRecognition = true
-        }
         self.request = request
         stopping = false
 

@@ -22,6 +22,7 @@ final class AppModel {
     private var ready = false
     private var generation = 0
     private var handsFree = false
+    private var silence: Task<Void, Never>?
 
     init() {
         if let snap = Snapshot.load() {
@@ -193,8 +194,11 @@ final class AppModel {
             do {
                 speaker.stop()
                 let route = try await ear.start { [weak self] partial in
-                    self?.interim = partial
+                    guard let self else { return }
+                    self.interim = partial
+                    self.armSilence()
                 } onFinal: { [weak self] final in
+                    self?.silence?.cancel()
                     self?.consume(final)
                 }
                 phase = .listening
@@ -206,6 +210,17 @@ final class AppModel {
                 phase = .idle
                 handsFree = false
             }
+        }
+    }
+
+    private func armSilence() {
+        silence?.cancel()
+        silence = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard let self, !Task.isCancelled, self.phase == .listening else { return }
+            let heard = self.interim.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !heard.isEmpty else { return }
+            self.consume(heard)
         }
     }
 
@@ -256,6 +271,7 @@ final class AppModel {
     }
 
     private func stopListening() {
+        silence?.cancel()
         ear.stop()
         if phase == .listening { phase = .idle }
     }
@@ -263,6 +279,7 @@ final class AppModel {
     private func stopAll() {
         generation += 1
         handsFree = false
+        silence?.cancel()
         speaker.stop()
         ear.stop()
         interim = ""

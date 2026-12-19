@@ -66,7 +66,7 @@ struct HomeView: View {
         VStack(spacing: 8) {
             row("Grok", model.grokStatus)
             row("Microphone", model.phase == .listening ? model.micStatus : model.micStatus)
-            row("Glasses", "Reply plays on the glasses. Talk uses their mic when the headset profile connects.")
+            row("Glasses", "They play the reply. Speak to the iPhone. The glasses mic is not available to this app.")
         }
     }
 

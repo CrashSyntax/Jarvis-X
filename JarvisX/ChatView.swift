@@ -58,13 +58,20 @@ struct ChatView: View {
             }
 
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("Ask Jarvis X", text: $draft, axis: .vertical)
+                TextField(model.phase == .listening ? "Listening" : "Ask Jarvis X", text: fieldText, axis: .vertical)
                     .focused($typing)
                     .lineLimit(1...4)
                     .textFieldStyle(.plain)
                     .padding(12)
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(model.phase == .listening ? Theme.cyan : Theme.line))
+                Button(model.phase == .listening ? "Stop" : "Talk") {
+                    typing = false
+                    model.talkTapped()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(model.phase == .listening ? .red : Theme.cyan)
+                .disabled(model.phase == .thinking || model.phase == .speaking)
                 Button("Send") { send() }
                     .buttonStyle(.borderedProminent)
                     .tint(Theme.cyan)
@@ -85,6 +92,13 @@ struct ChatView: View {
                 Button("Done") { typing = false }
             }
         }
+    }
+
+    private var fieldText: Binding<String> {
+        Binding(
+            get: { model.phase == .listening && !model.interim.isEmpty ? model.interim : draft },
+            set: { draft = $0 }
+        )
     }
 
     private func label(_ turn: Turn) -> String {
