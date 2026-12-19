@@ -1,0 +1,280 @@
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class AppModel {
+    var name: String = "Billy" { didSet { persist() } }
+    var role: VoiceRole = .jarvis { didSet { persist() } }
+    var stance: Stance = .jarvis { didSet { persist() } }
+    var speed: Double = 1 { didSet { persist() } }
+    var messages: [Turn] = []
+    var memories: [Memory] = Memory.seed
+    var phase: Phase = .idle
+    var interim = ""
+    var grokStatus = "Not checked"
+    var micStatus = "Not requested"
+    var notice: String?
+    var hasKey = false
+
+    private let ear = Ear()
+    private let speaker = Speaker()
+    private var ready = false
+    private var generation = 0
+    private var handsFree = false
+
+    init() {
+        if let snap = Snapshot.load() {
+            name = snap.name
+            role = snap.role
+            stance = snap.stance
+            speed = snap.speed
+            messages = snap.messages
+            memories = snap.memories
+        }
+        hasKey = KeychainStore.load() != nil
+        ready = true
+    }
+
+    func setStance(_ next: Stance) {
+        stance = next
+        if next == .moneypenny { role = .moneypenny }
+    }
+
+    func talkTapped() {
+        if phase == .speaking {
+            stopAll()
+            return
+        }
+        if phase == .listening {
+            let heard = interim
+            handsFree = false
+            stopListening()
+            if heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                phase = .idle
+            } else {
+                ask(heard)
+            }
+            return
+        }
+        handsFree = false
+        startListening()
+    }
+
+    func setHandsFree(_ on: Bool) {
+        handsFree = on
+        if on {
+            startListening()
+        } else if phase == .listening {
+            stopListening()
+            phase = .idle
+            interim = ""
+        }
+    }
+
+    var handsFreeOn: Bool { handsFree }
+
+    func ask(_ text: String, image: Data? = nil) {
+        let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty || image != nil else { return }
+        stopListening()
+        let spoken = question.isEmpty ? "What am I looking at? Be specific and brief." : question
+        messages.append(Turn(role: .user, text: spoken))
+        trimMessages()
+        notice = nil
+        phase = .thinking
+        persist()
+        let gen = generation
+        let key = KeychainStore.load() ?? ""
+        let system = Prompt.system(name: name, role: role, stance: stance, memories: memories)
+        let history = messages
+        Task {
+            do {
+                let reply = try await GrokClient.complete(apiKey: key, system: system, history: history, image: image)
+                guard gen == generation else { return }
+                messages.append(Turn(role: .assistant, text: reply))
+                trimMessages()
+                grokStatus = "Connected"
+                persist()
+                try await speak(reply, gen: gen)
+            } catch {
+                guard gen == generation else { return }
+                let line = (error as? LocalizedError)?.errorDescription ?? "Jarvis X couldn't answer."
+                notice = line
+                grokStatus = line
+                messages.append(Turn(role: .note, text: line))
+                phase = .idle
+                persist()
+            }
+        }
+    }
+
+    func testConnection() {
+        notice = nil
+        grokStatus = "Checking"
+        Task {
+            do {
+                try await GrokClient.ping(apiKey: KeychainStore.load() ?? "")
+                grokStatus = "Connected"
+            } catch {
+                let line = (error as? LocalizedError)?.errorDescription ?? "Connection failed."
+                grokStatus = line
+                notice = line
+            }
+        }
+    }
+
+    func playSample() {
+        let gen = generation
+        Task {
+            do {
+                try await speak(role.sample, gen: gen)
+            } catch {
+                guard gen == generation else { return }
+                notice = (error as? LocalizedError)?.errorDescription ?? "Voice failed."
+                phase = .idle
+            }
+        }
+    }
+
+    func saveKey(_ secret: String) {
+        do {
+            try KeychainStore.save(secret)
+            hasKey = true
+            notice = nil
+            grokStatus = "Key saved"
+        } catch {
+            notice = (error as? LocalizedError)?.errorDescription ?? "The key could not be saved."
+        }
+    }
+
+    func forgetKey() {
+        KeychainStore.clear()
+        hasKey = false
+        grokStatus = "Key removed"
+    }
+
+    func addMemory(title: String, body: String) {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty, !cleanBody.isEmpty else { return }
+        memories.insert(Memory(title: cleanTitle, body: cleanBody), at: 0)
+        if memories.count > 40 { memories = Array(memories.prefix(40)) }
+        persist()
+    }
+
+    func deleteMemory(_ id: UUID) {
+        memories.removeAll { $0.id == id }
+        persist()
+    }
+
+    func clearConversation() {
+        stopAll()
+        messages = []
+        persist()
+    }
+
+    func enteredBackground() {
+        handsFree = false
+        stopAll()
+    }
+
+    private func startListening() {
+        guard phase != .thinking, phase != .speaking else { return }
+        Task {
+            let allowed = await ear.authorize()
+            guard allowed else {
+                micStatus = "Permission blocked"
+                notice = "Allow the microphone and speech recognition in Settings."
+                handsFree = false
+                phase = .idle
+                return
+            }
+            do {
+                speaker.stop()
+                try ear.start { [weak self] partial in
+                    self?.interim = partial
+                } onFinal: { [weak self] final in
+                    self?.consume(final)
+                }
+                phase = .listening
+                micStatus = handsFree ? "Hands-free, say Hey Jarvis" : "Listening"
+                interim = ""
+            } catch {
+                micStatus = "Unavailable"
+                notice = "The microphone is not available. Type instead."
+                phase = .idle
+                handsFree = false
+            }
+        }
+    }
+
+    private func consume(_ text: String) {
+        guard phase == .listening else { return }
+        stopListening()
+        interim = ""
+        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else {
+            phase = .idle
+            if handsFree { startListening() }
+            return
+        }
+        if handsFree {
+            let lower = cleaned.lowercased()
+            guard let range = lower.range(of: "hey jarvis") else {
+                startListening()
+                return
+            }
+            let rest = cleaned[range.upperBound...]
+                .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet.punctuationCharacters))
+            if rest.isEmpty {
+                let gen = generation
+                Task { try? await self.speak("Yes, \(self.name).", gen: gen) }
+            } else {
+                ask(rest)
+            }
+            return
+        }
+        ask(cleaned)
+    }
+
+    private func speak(_ text: String, gen: Int) async throws {
+        guard gen == generation else { return }
+        stopListening()
+        phase = .speaking
+        let data = try await GrokClient.speak(
+            apiKey: KeychainStore.load() ?? "",
+            text: text,
+            voiceID: role.voiceID,
+            speed: speed
+        )
+        guard gen == generation else { return }
+        try await speaker.playAndWait(data)
+        guard gen == generation else { return }
+        phase = .idle
+        if handsFree { startListening() }
+    }
+
+    private func stopListening() {
+        ear.stop()
+        if phase == .listening { phase = .idle }
+    }
+
+    private func stopAll() {
+        generation += 1
+        handsFree = false
+        speaker.stop()
+        ear.stop()
+        interim = ""
+        phase = .idle
+    }
+
+    private func trimMessages() {
+        if messages.count > 80 { messages = Array(messages.suffix(80)) }
+    }
+
+    private func persist() {
+        guard ready else { return }
+        Snapshot(name: name, role: role, stance: stance, speed: speed, messages: messages, memories: memories).save()
+    }
+}
