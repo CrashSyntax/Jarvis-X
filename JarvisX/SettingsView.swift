@@ -3,18 +3,29 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var keyDraft = ""
+    @FocusState private var typing: Bool
 
     var body: some View {
+        @Bindable var model = model
+        NavigationStack {
+            form(model)
+        }
+    }
+
+    private func form(_ model: AppModel) -> some View {
         @Bindable var model = model
         Form {
             Section("You") {
                 TextField("Name", text: $model.name)
+                    .focused($typing)
             }
             Section {
                 SecureField("xAI key", text: $keyDraft)
+                    .focused($typing)
                 Button("Save key") {
                     model.saveKey(keyDraft)
                     keyDraft = ""
+                    typing = false
                 }
                 Button("Forget key", role: .destructive) { model.forgetKey() }
                 Text(model.hasKey ? "A key is saved in the iPhone Keychain." : "No key saved yet.")
@@ -55,5 +66,12 @@ struct SettingsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.bg)
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { typing = false }
+            }
+        }
     }
 }

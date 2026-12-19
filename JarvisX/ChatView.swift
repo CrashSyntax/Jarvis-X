@@ -3,6 +3,7 @@ import SwiftUI
 struct ChatView: View {
     @Environment(AppModel.self) private var model
     @State private var draft = ""
+    @FocusState private var typing: Bool
 
     var body: some View {
         NavigationStack {
@@ -58,6 +59,7 @@ struct ChatView: View {
 
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Ask Jarvis X", text: $draft, axis: .vertical)
+                    .focused($typing)
                     .lineLimit(1...4)
                     .textFieldStyle(.plain)
                     .padding(12)
@@ -71,10 +73,17 @@ struct ChatView: View {
             .padding(16)
         }
         .background(Theme.bg)
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Chat")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Button("Clear") { model.clearConversation() }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Clear") { model.clearConversation() }
+            }
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { typing = false }
+            }
         }
     }
 
@@ -89,6 +98,7 @@ struct ChatView: View {
     private func send() {
         let text = draft
         draft = ""
+        typing = false
         model.ask(text)
     }
 }

@@ -4,8 +4,15 @@ struct MemoryView: View {
     @Environment(AppModel.self) private var model
     @State private var title = ""
     @State private var bodyText = ""
+    @FocusState private var typing: Bool
 
     var body: some View {
+        NavigationStack {
+            scroll
+        }
+    }
+
+    private var scroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Memory")
@@ -16,10 +23,12 @@ struct MemoryView: View {
                     .foregroundStyle(Theme.muted)
 
                 TextField("Title", text: $title)
+                    .focused($typing)
                     .textFieldStyle(.plain)
                     .padding(12)
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
                 TextField("What should Jarvis X keep", text: $bodyText, axis: .vertical)
+                    .focused($typing)
                     .lineLimit(3...6)
                     .textFieldStyle(.plain)
                     .padding(12)
@@ -28,6 +37,7 @@ struct MemoryView: View {
                     model.addMemory(title: title, body: bodyText)
                     title = ""
                     bodyText = ""
+                    typing = false
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.cyan)
@@ -54,5 +64,14 @@ struct MemoryView: View {
             .padding(20)
         }
         .background(Theme.bg)
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle("Memory")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { typing = false }
+            }
+        }
     }
 }

@@ -13,6 +13,11 @@ struct HomeView: View {
                 teachers
                 prompts
                 controls
+                if !model.interim.isEmpty {
+                    Text(model.interim)
+                        .font(.body)
+                        .foregroundStyle(Theme.ink)
+                }
                 if let notice = model.notice {
                     Text(notice)
                         .font(.footnote)
@@ -61,7 +66,7 @@ struct HomeView: View {
         VStack(spacing: 8) {
             row("Grok", model.grokStatus)
             row("Microphone", model.phase == .listening ? model.micStatus : model.micStatus)
-            row("Glasses", "Not in this build. Look uses the iPhone camera.")
+            row("Glasses", "Reply plays on the glasses. Talk uses their mic when the headset profile connects.")
         }
     }
 

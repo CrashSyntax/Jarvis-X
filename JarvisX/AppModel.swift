@@ -192,13 +192,13 @@ final class AppModel {
             }
             do {
                 speaker.stop()
-                try ear.start { [weak self] partial in
+                let route = try await ear.start { [weak self] partial in
                     self?.interim = partial
                 } onFinal: { [weak self] final in
                     self?.consume(final)
                 }
                 phase = .listening
-                micStatus = handsFree ? "Hands-free, say Hey Jarvis" : "Listening"
+                micStatus = handsFree ? "\(route). Say Hey Jarvis." : route
                 interim = ""
             } catch {
                 micStatus = "Unavailable"
