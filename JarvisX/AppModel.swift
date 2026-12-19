@@ -23,6 +23,7 @@ final class AppModel {
     private var generation = 0
     private var handsFree = false
     private var silence: Task<Void, Never>?
+    private var listenFailures = 0
 
     init() {
         if let snap = Snapshot.load() {
@@ -43,7 +44,7 @@ final class AppModel {
     }
 
     func talkTapped() {
-        if phase == .speaking {
+        if phase == .speaking || phase == .thinking {
             stopAll()
             return
         }
@@ -63,14 +64,14 @@ final class AppModel {
     }
 
     func setHandsFree(_ on: Bool) {
-        handsFree = on
-        if on {
-            startListening()
-        } else if phase == .listening {
-            stopListening()
-            phase = .idle
-            interim = ""
+        if !on {
+            handsFree = false
+            stopAll()
+            return
         }
+        if phase != .idle { stopAll() }
+        handsFree = true
+        startListening()
     }
 
     var handsFreeOn: Bool { handsFree }
@@ -200,8 +201,11 @@ final class AppModel {
                 } onFinal: { [weak self] final in
                     self?.silence?.cancel()
                     self?.consume(final)
+                } onFailure: { [weak self] in
+                    self?.listenFailed()
                 }
                 phase = .listening
+                listenFailures = 0
                 micStatus = handsFree ? "\(route). Say Hey Jarvis." : route
                 interim = ""
             } catch {
@@ -210,6 +214,21 @@ final class AppModel {
                 phase = .idle
                 handsFree = false
             }
+        }
+    }
+
+    private func listenFailed() {
+        guard phase == .listening else { return }
+        stopListening()
+        interim = ""
+        listenFailures += 1
+        if handsFree && listenFailures < 3 {
+            notice = "Still listening. Speak to the iPhone, not the glasses."
+            startListening()
+        } else {
+            handsFree = false
+            phase = .idle
+            notice = "I didn't hear you. Speak to the iPhone, then tap Talk."
         }
     }
 

@@ -9,6 +9,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header
+                exchange
                 status
                 teachers
                 prompts
@@ -34,6 +35,25 @@ struct HomeView: View {
                 }
             }
             .ignoresSafeArea()
+        }
+    }
+
+    private var exchange: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if model.phase == .listening {
+                Text(model.interim.isEmpty ? "Listening. Speak to the iPhone." : model.interim)
+                    .font(.title3)
+                    .foregroundStyle(Theme.ink)
+            } else if let reply = model.messages.last(where: { $0.role == .assistant }) {
+                Text(reply.text)
+                    .font(.body)
+                    .foregroundStyle(Theme.ink)
+            }
+            if let notice = model.notice {
+                Text(notice)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.muted)
+            }
         }
     }
 
@@ -149,7 +169,7 @@ struct HomeView: View {
     private var talkTitle: String {
         switch model.phase {
         case .listening: "Stop and send"
-        case .thinking: "Thinking"
+        case .thinking: "Stop"
         case .speaking: "Stop"
         case .idle: "Talk"
         }

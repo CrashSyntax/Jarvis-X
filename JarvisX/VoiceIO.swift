@@ -54,7 +54,8 @@ final class Ear {
 
     func start(
         onPartial: @escaping @MainActor (String) -> Void,
-        onFinal: @escaping @MainActor (String) -> Void
+        onFinal: @escaping @MainActor (String) -> Void,
+        onFailure: @escaping @MainActor () -> Void
     ) async throws -> String {
         stop()
         audio.reset()
@@ -89,7 +90,7 @@ final class Ear {
                         onPartial(text)
                     }
                 } else if error != nil, !self.stopping {
-                    onFinal("")
+                    onFailure()
                 }
             }
         }
