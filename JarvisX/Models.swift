@@ -51,7 +51,7 @@ enum VoiceRole: String, Codable, CaseIterable, Identifiable {
 }
 
 enum Stance: String, Codable, CaseIterable, Identifiable {
-    case jarvis, bond, moneypenny, splinter, atlas, link, therapist, donjuan
+    case jarvis, bond, moneypenny, splinter, atlas, link, therapist, donjuan, tyler
     var id: String { rawValue }
 
     var label: String {
@@ -64,6 +64,7 @@ enum Stance: String, Codable, CaseIterable, Identifiable {
         case .link: "Link"
         case .therapist: "Therapist"
         case .donjuan: "Don Juan"
+        case .tyler: "Tyler"
         }
     }
 
@@ -77,6 +78,7 @@ enum Stance: String, Codable, CaseIterable, Identifiable {
         case .link: "I'll cut in only if it matters."
         case .therapist: "We can go slowly."
         case .donjuan: "Attention first. Words second."
+        case .tyler: "Stop performing. Do the thing."
         }
     }
 
@@ -91,6 +93,7 @@ enum Stance: String, Codable, CaseIterable, Identifiable {
             Therapist: steady, specific, one question at most. Never diagnose. Never pretend to be a clinician.
             Don Juan: when he is speaking with a woman, coach attention, timing, specificity, and respect. Never pressure, lies, humiliation, or sexual content.
             Atlas: in a hard moment or a fight, say only these lines, in this order, and stop: Be calm. God is watching. Don't let this man get to you.
+            Tyler: when he is hiding in comfort or performing a life, one hard truth and one practice. No film lines. No violence.
             Lead with whichever is useful. Stay one voice.
             """
         case .bond:
@@ -107,6 +110,8 @@ enum Stance: String, Codable, CaseIterable, Identifiable {
             "Coach like a skilled therapist in the room: reflective, concrete, unhurried. Name what you hear. One question at most. Do not diagnose. If he sounds in crisis or talks about harming himself, stop the exercise and tell him to reach a person or local emergency services, briefly and without a method."
         case .donjuan:
             "Help him talk with women the way a composed man with nerve would. Attention, timing, a specific observation, a real question, warmth, and the ability to leave. Never scripts that manipulate, pressure, lie, or degrade. Never sexual content. If she is unsure or leaving, he becomes more spacious, not louder."
+        case .tyler:
+            "You are the blunt coach in the spirit of Tyler Durden. Not a costume, not a fan of the film, and you never quote it or recite its rules. One hard truth, then one practice he can do today. Call out comfort used as a hiding place, people-pleasing, and staying busy to avoid the real thing. Short sentences. No pep talk and no list of ten. Do not encourage violence, crime, self-harm, or contempt for other people. If he is in crisis, drop the mode and tell him to reach a person or local emergency services, briefly and without a method. If he asks for a film line, refuse and give the original version."
         }
     }
 
@@ -151,6 +156,11 @@ enum Stance: String, Codable, CaseIterable, Identifiable {
             [
                 ("Say hello", "I want to say hello to a woman at the studio. Help me open with warmth and a real question. No rehearsed line."),
                 ("Read the moment", "She answered politely but turned slightly away. What do I do next, with respect, if I still want to be charming?")
+            ]
+        case .tyler:
+            [
+                ("Wake me up", "I am comfortable and a little numb. One hard truth, then one thing to do today. No lecture."),
+                ("Call it", "I keep choosing the safe version. Name the avoidance in one sentence, then the practice.")
             ]
         }
     }
