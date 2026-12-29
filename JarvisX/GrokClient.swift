@@ -73,6 +73,29 @@ enum GrokClient {
         return text
     }
 
+    static func cue(apiKey: String, system: String, topic: String, said: [String]) async throws -> String {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { throw GrokError.missingKey }
+        let prior = said.suffix(8).map { "- \($0)" }.joined(separator: "\n")
+        let avoid = prior.isEmpty ? "None yet." : prior
+        let body: [String: Any] = [
+            "model": model,
+            "messages": [
+                ["role": "system", "content": String(system.prefix(4000))],
+                ["role": "user", "content": "Topic: \(topic)\nAlready said, do not repeat:\n\(avoid)\nGive the next spoken cue. One or two short sentences. No markdown."]
+            ],
+            "max_tokens": 80,
+            "temperature": 0.8
+        ]
+        let data = try await send(url: chatURL, key: key, body: body, timeout: 25)
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let choices = json?["choices"] as? [[String: Any]]
+        let message = choices?.first?["message"] as? [String: Any]
+        let text = textFrom(message?["content"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw GrokError.empty }
+        return text
+    }
+
     static func speak(apiKey: String, text: String, voiceID: String, speed: Double) async throws -> Data {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw GrokError.missingKey }

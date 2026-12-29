@@ -19,6 +19,7 @@ final class AppModel {
     var coaching = false
     var coachInterval: TimeInterval = 30
     var coachDuration: TimeInterval = 0
+    var coachTopic = ""
     var coachStatus = "Off"
 
     private let ear = Ear()
@@ -29,7 +30,6 @@ final class AppModel {
     private var silence: Task<Void, Never>?
     private var listenFailures = 0
     private var coachTask: Task<Void, Never>?
-    private var coachIndex = 0
 
     init() {
         if let snap = Snapshot.load() {
@@ -84,26 +84,51 @@ final class AppModel {
     var handsFreeOn: Bool { handsFree }
 
     func startCoaching() {
+        let topic = coachTopic.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !topic.isEmpty else {
+            notice = "Add a topic first. Coaching needs something to stay on."
+            return
+        }
         stopAll()
         coaching = true
-        coachIndex = 0
         let gen = generation
         let started = Date()
         let gap = coachInterval
         let limit = coachDuration
-        let lines = stance.cues
-        guard !lines.isEmpty else {
-            coaching = false
-            coachStatus = "No cues for this teacher."
-            return
-        }
+        let teacher = stance
+        let voice = role
+        let system = """
+        You are coaching \(name) aloud as \(teacher.label). Topic: \(topic).
+        \(teacher.manner)
+        \(voice.tone)
+        Each cue is spoken through a small speaker. One or two short sentences. No markdown, no lists, no stage directions.
+        Stay on the topic. Do not repeat a cue you already gave. If the teacher has fixed lines, use only those.
+        """
         coachStatus = limit == 0 ? "On until you stop" : "On for \(Self.span(limit))"
         coachTask = Task { [weak self] in
             guard let self else { return }
+            var said: [String] = []
             while !Task.isCancelled, gen == self.generation, self.coaching {
                 if limit > 0, Date().timeIntervalSince(started) >= limit { break }
-                let line = lines[self.coachIndex % lines.count]
-                self.coachIndex += 1
+                let line: String
+                do {
+                    self.phase = .thinking
+                    line = try await GrokClient.cue(
+                        apiKey: KeychainStore.load() ?? "",
+                        system: system,
+                        topic: topic,
+                        said: said
+                    )
+                } catch {
+                    if gen == self.generation {
+                        self.notice = (error as? LocalizedError)?.errorDescription ?? "Coaching stopped."
+                        self.coaching = false
+                    }
+                    break
+                }
+                guard gen == self.generation, self.coaching else { break }
+                said.append(line)
+                if said.count > 24 { said.removeFirst(said.count - 24) }
                 self.messages.append(Turn(role: .assistant, text: line))
                 self.trimMessages()
                 self.persist()
