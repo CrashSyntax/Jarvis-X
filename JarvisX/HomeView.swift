@@ -129,7 +129,6 @@ struct HomeView: View {
     }
 
     private var coaching: some View {
-        @Bindable var model = model
         VStack(alignment: .leading, spacing: 10) {
             Text("Coaching")
                 .font(.subheadline.weight(.medium))
@@ -137,9 +136,12 @@ struct HomeView: View {
             Text(model.coachStatus)
                 .font(.footnote)
                 .foregroundStyle(Theme.muted)
-            TextField("Topic: poise, the round, the room", text: $model.coachTopic)
-                .textFieldStyle(.roundedBorder)
-                .disabled(model.coaching)
+            TextField("Topic: poise, the round, the room", text: Binding(
+                get: { model.coachTopic },
+                set: { model.coachTopic = $0 }
+            ))
+            .textFieldStyle(.roundedBorder)
+            .disabled(model.coaching)
             HStack(spacing: 8) {
                 ForEach([15.0, 30.0, 60.0, 120.0, 0.0], id: \.self) { gap in
                     chip(gap == 0 ? "Continuous" : gap < 60 ? "\(Int(gap))s" : "\(Int(gap / 60))m",
