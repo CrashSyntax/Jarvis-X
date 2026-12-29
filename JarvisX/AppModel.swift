@@ -16,6 +16,10 @@ final class AppModel {
     var micStatus = "Not requested"
     var notice: String?
     var hasKey = false
+    var coaching = false
+    var coachInterval: TimeInterval = 30
+    var coachDuration: TimeInterval = 0
+    var coachStatus = "Off"
 
     private let ear = Ear()
     private let speaker = Speaker()
@@ -24,6 +28,8 @@ final class AppModel {
     private var handsFree = false
     private var silence: Task<Void, Never>?
     private var listenFailures = 0
+    private var coachTask: Task<Void, Never>?
+    private var coachIndex = 0
 
     init() {
         if let snap = Snapshot.load() {
@@ -69,12 +75,69 @@ final class AppModel {
             stopAll()
             return
         }
+        stopCoaching()
         if phase != .idle { stopAll() }
         handsFree = true
         startListening()
     }
 
     var handsFreeOn: Bool { handsFree }
+
+    func startCoaching() {
+        stopAll()
+        coaching = true
+        coachIndex = 0
+        let gen = generation
+        let started = Date()
+        let gap = coachInterval
+        let limit = coachDuration
+        let lines = stance.cues
+        guard !lines.isEmpty else {
+            coaching = false
+            coachStatus = "No cues for this teacher."
+            return
+        }
+        coachStatus = limit == 0 ? "On until you stop" : "On for \(Self.span(limit))"
+        coachTask = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled, gen == self.generation, self.coaching {
+                if limit > 0, Date().timeIntervalSince(started) >= limit { break }
+                let line = lines[self.coachIndex % lines.count]
+                self.coachIndex += 1
+                self.messages.append(Turn(role: .assistant, text: line))
+                self.trimMessages()
+                self.persist()
+                do {
+                    try await self.speak(line, gen: gen)
+                } catch {
+                    if gen == self.generation { self.notice = "Coaching stopped. Voice failed." }
+                    break
+                }
+                guard gen == self.generation, self.coaching else { break }
+                if limit > 0, Date().timeIntervalSince(started) >= limit { break }
+                if gap > 0 {
+                    try? await Task.sleep(nanoseconds: UInt64(gap * 1_000_000_000))
+                }
+            }
+            if gen == self.generation {
+                self.coaching = false
+                self.coachStatus = "Off"
+                self.phase = .idle
+            }
+        }
+    }
+
+    func stopCoaching() {
+        coaching = false
+        coachTask?.cancel()
+        coachTask = nil
+        coachStatus = "Off"
+    }
+
+    private static func span(_ seconds: TimeInterval) -> String {
+        if seconds < 60 { return "\(Int(seconds))s" }
+        return "\(Int(seconds / 60)) min"
+    }
 
     func ask(_ text: String, image: Data? = nil) {
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -178,6 +241,7 @@ final class AppModel {
 
     func enteredBackground() {
         handsFree = false
+        stopCoaching()
         stopAll()
     }
 
@@ -295,9 +359,10 @@ final class AppModel {
         if phase == .listening { phase = .idle }
     }
 
-    private func stopAll() {
+    func stopAll() {
         generation += 1
         handsFree = false
+        stopCoaching()
         silence?.cancel()
         speaker.stop()
         ear.stop()

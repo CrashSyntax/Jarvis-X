@@ -12,6 +12,7 @@ struct HomeView: View {
                 exchange
                 status
                 teachers
+                coaching
                 prompts
                 controls
                 if !model.interim.isEmpty {
@@ -125,6 +126,52 @@ struct HomeView: View {
                 }
             }
         }
+    }
+
+    private var coaching: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Coaching")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.ink)
+            Text(model.coachStatus)
+                .font(.footnote)
+                .foregroundStyle(Theme.muted)
+            HStack(spacing: 8) {
+                ForEach([15.0, 30.0, 60.0, 120.0, 0.0], id: \.self) { gap in
+                    chip(gap == 0 ? "Continuous" : gap < 60 ? "\(Int(gap))s" : "\(Int(gap / 60))m",
+                         on: model.coachInterval == gap) {
+                        model.coachInterval = gap
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                ForEach([300.0, 900.0, 1800.0, 0.0], id: \.self) { length in
+                    chip(length == 0 ? "Until stop" : "\(Int(length / 60)) min",
+                         on: model.coachDuration == length) {
+                        model.coachDuration = length
+                    }
+                }
+            }
+            Button(model.coaching ? "Stop coaching" : "Start \(model.stance.label)") {
+                if model.coaching { model.stopAll() } else { model.startCoaching() }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(model.coaching ? .red : Theme.cyan)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func chip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .foregroundStyle(on ? Theme.bg : Theme.ink)
+                .background(on ? Theme.cyan : Theme.surface, in: Capsule())
+                .overlay(Capsule().stroke(on ? Color.clear : Theme.line))
+        }
+        .buttonStyle(.plain)
     }
 
     private var prompts: some View {

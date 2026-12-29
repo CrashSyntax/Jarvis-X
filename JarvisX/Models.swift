@@ -164,6 +164,29 @@ enum Stance: String, Codable, CaseIterable, Identifiable {
             ]
         }
     }
+
+    var cues: [String] {
+        switch self {
+        case .jarvis:
+            ["Posture, then the sentence.", "You are not late. You are choosing.", "One useful step. Then stop."]
+        case .bond:
+            ["Slower. The person who rushes is asking for approval.", "Shoulders down. Chin level.", "Say less than you want to. Then stop.", "Warm eyes. Cool voice."]
+        case .moneypenny:
+            ["The useful thing is still waiting.", "You've said enough. Let it land.", "I kept the rest. You only need this."]
+        case .splinter:
+            ["Again. Not harder. Cleaner.", "Breathe out before you answer.", "Discipline is the small right thing while no one is watching."]
+        case .atlas:
+            ["Be calm.", "God is watching.", "Don't let this man get to you."]
+        case .link:
+            ["Name the next action. Then do only that.", "If it can wait, it is not this interruption.", "Noise is not news."]
+        case .therapist:
+            ["Where do you feel that, in the body?", "You do not have to solve it to stay with it.", "One sensation. Then back to the room."]
+        case .donjuan:
+            ["Look at her like she is already interesting. Then ask something only she could answer.", "Leave a little silence. Charm hates a monologue.", "If she is unsure, become more spacious, not louder."]
+        case .tyler:
+            ["Comfort is not the same as a life.", "Name the thing you are avoiding. Then do the small version.", "Stop performing the person who has it handled.", "One honest action. Not a speech."]
+        }
+    }
 }
 
 enum TurnRole: String, Codable {
