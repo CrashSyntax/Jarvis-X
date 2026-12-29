@@ -56,13 +56,16 @@ final class AppModel {
     }
 
     func talkTapped() {
+        if coaching || handsFree {
+            stopAll()
+            return
+        }
         if phase == .speaking || phase == .thinking {
             stopAll()
             return
         }
         if phase == .listening {
             let heard = interim
-            handsFree = false
             stopListening()
             if heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 phase = .idle
@@ -71,35 +74,41 @@ final class AppModel {
             }
             return
         }
-        handsFree = false
         startListening()
     }
 
     func setHandsFree(_ on: Bool) {
         if !on {
-            handsFree = false
             stopAll()
             return
         }
-        stopCoaching()
-        if phase != .idle { stopAll() }
-        handsFree = true
-        startListening()
+        startHandsFreeCoach()
     }
 
     var handsFreeOn: Bool { handsFree }
 
     func startCoaching() {
+        startHandsFreeCoach()
+    }
+
+    func startHandsFreeCoach() {
         let typed = coachTopic.trimmingCharacters(in: .whitespacesAndNewlines)
         let topic = typed.isEmpty ? stance.line : typed
         if typed.isEmpty { coachTopic = topic }
-        stopAll()
+        if phase != .idle { stopAll() }
+        handsFree = true
         coaching = true
         notice = nil
+        coachStatus = "On. Listening, and cues on the timer."
+        refreshGlasses()
+        startListening()
+        beginCoachLoop(topic: topic)
+    }
+
+    private func beginCoachLoop(topic: String) {
+        coachTask?.cancel()
         let gen = generation
         let started = Date()
-        let gap = coachInterval
-        let limit = coachDuration
         let teacher = stance
         let voice = role
         let system = """
@@ -109,15 +118,19 @@ final class AppModel {
         Each cue is spoken through a small speaker. One or two short sentences. No markdown, no lists, no stage directions.
         Stay on the topic. Do not repeat a cue you already gave. If the teacher has fixed lines, use only those.
         """
-        coachStatus = "Starting…"
         coachTask = Task { [weak self] in
             guard let self else { return }
             var said: [String] = []
-            while !Task.isCancelled, gen == self.generation, self.coaching {
+            var fallback = 0
+            while !Task.isCancelled, gen == self.generation, self.coaching, self.handsFree {
+                let limit = self.coachDuration
                 if limit > 0, Date().timeIntervalSince(started) >= limit { break }
+                while self.phase == .thinking || self.phase == .speaking || !self.interim.isEmpty {
+                    if Task.isCancelled || gen != self.generation || !self.coaching { return }
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                }
                 let line: String
                 do {
-                    self.phase = .thinking
                     self.coachStatus = "Writing the next cue…"
                     line = try await GrokClient.cue(
                         apiKey: KeychainStore.load() ?? "",
@@ -126,43 +139,41 @@ final class AppModel {
                         said: said
                     )
                 } catch {
+                    let canned = teacher.cues
+                    line = canned.isEmpty ? "Still here." : canned[fallback % canned.count]
+                    fallback += 1
                     if gen == self.generation {
-                        let reason = (error as? LocalizedError)?.errorDescription ?? "Coaching stopped."
-                        self.notice = reason
-                        self.coachStatus = reason
-                        self.coaching = false
+                        self.notice = (error as? LocalizedError)?.errorDescription ?? "Using a saved cue."
                     }
-                    break
                 }
-                guard gen == self.generation, self.coaching else { break }
+                guard gen == self.generation, self.coaching, self.handsFree else { break }
                 said.append(line)
                 if said.count > 24 { said.removeFirst(said.count - 24) }
                 self.messages.append(Turn(role: .assistant, text: line))
                 self.trimMessages()
                 self.persist()
-                self.coachStatus = limit == 0 ? "On until you stop" : "On for \(Self.span(limit))"
+                self.coachStatus = "Cue. Listening between lines."
                 do {
                     try await self.speak(line, gen: gen)
                 } catch {
-                    if gen == self.generation {
-                        self.notice = "Coaching stopped. Voice failed."
-                        self.coachStatus = "Voice failed."
-                    }
-                    break
+                    if gen == self.generation { self.notice = "A cue could not be spoken." }
                 }
-                guard gen == self.generation, self.coaching else { break }
+                guard gen == self.generation, self.coaching, self.handsFree else { break }
                 if limit > 0, Date().timeIntervalSince(started) >= limit { break }
+                let gap = self.coachInterval
                 if gap > 0 {
-                    self.coachStatus = "Next cue in \(Self.span(gap))"
-                    try? await Task.sleep(nanoseconds: UInt64(gap * 1_000_000_000))
+                    self.coachStatus = "Listening. Next cue in \(Self.span(gap)). Say Hey Jarvis to cut in."
+                    let steps = Int(gap / 0.4)
+                    for _ in 0..<max(steps, 1) {
+                        if Task.isCancelled || gen != self.generation || !self.coaching || !self.handsFree { return }
+                        if self.phase == .thinking || self.phase == .speaking || !self.interim.isEmpty { break }
+                        try? await Task.sleep(nanoseconds: 400_000_000)
+                    }
                 }
             }
-            if gen == self.generation {
+            if gen == self.generation, !self.handsFree {
                 self.coaching = false
-                if self.coachStatus == "Starting…" || self.coachStatus.hasPrefix("On") || self.coachStatus.hasPrefix("Next") || self.coachStatus.hasPrefix("Writing") {
-                    self.coachStatus = "Off"
-                }
-                self.phase = .idle
+                self.coachStatus = "Off"
             }
         }
     }
@@ -171,7 +182,7 @@ final class AppModel {
         coaching = false
         coachTask?.cancel()
         coachTask = nil
-        coachStatus = "Off"
+        if !handsFree { coachStatus = "Off" }
     }
 
     private static func span(_ seconds: TimeInterval) -> String {
@@ -280,9 +291,11 @@ final class AppModel {
     }
 
     func enteredBackground() {
-        handsFree = false
-        stopCoaching()
-        stopAll()
+        stopListening()
+    }
+
+    func enteredForeground() {
+        if handsFree, phase == .idle { startListening() }
     }
 
     private func startListening() {
@@ -291,8 +304,8 @@ final class AppModel {
             let allowed = await ear.authorize()
             guard allowed else {
                 micStatus = "Permission blocked"
-                notice = "Allow the microphone and speech recognition in Settings."
-                handsFree = false
+                notice = "Allow the microphone and speech recognition in Settings. Cues will still play."
+                if !coaching { handsFree = false }
                 phase = .idle
                 return
             }
@@ -314,9 +327,9 @@ final class AppModel {
                 interim = ""
             } catch {
                 micStatus = "Unavailable"
-                notice = "The microphone is not available. Type instead."
+                notice = "The microphone is not available. Cues will still play."
                 phase = .idle
-                handsFree = false
+                if !coaching { handsFree = false }
             }
         }
     }
@@ -326,9 +339,12 @@ final class AppModel {
         stopListening()
         interim = ""
         listenFailures += 1
-        if handsFree && listenFailures < 3 {
+        if handsFree && listenFailures < 8 {
             notice = "Still listening. Speak to the iPhone, not the glasses."
             startListening()
+        } else if handsFree {
+            phase = .idle
+            notice = "Listening paused. Cues keep going. Say Hey Jarvis when you are back."
         } else {
             handsFree = false
             phase = .idle

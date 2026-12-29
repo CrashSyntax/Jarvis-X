@@ -18,7 +18,11 @@ struct RootView: View {
         }
         .tint(Theme.cyan)
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { model.enteredBackground() }
+            if phase == .active {
+                model.enteredForeground()
+            } else {
+                model.enteredBackground()
+            }
         }
     }
 }

@@ -131,12 +131,12 @@ struct HomeView: View {
 
     private var coaching: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Coaching")
+            Text("Hands-free coach")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Theme.ink)
             Text(model.coachStatus)
                 .font(.footnote)
-                .foregroundStyle(Theme.muted)
+                .foregroundStyle(model.coaching ? Theme.cyan : Theme.muted)
             TextField("Topic: poise, the round, the room", text: Binding(
                 get: { model.coachTopic },
                 set: { model.coachTopic = $0 }
@@ -159,9 +159,8 @@ struct HomeView: View {
                     }
                 }
             }
-            Button(model.coaching ? "Stop coaching" : "Start \(model.stance.label)") {
-                model.refreshGlasses()
-                if model.coaching { model.stopAll() } else { model.startCoaching() }
+            Button(model.coaching ? "Stop hands-free coach" : "Start \(model.stance.label)") {
+                if model.coaching { model.stopAll() } else { model.startHandsFreeCoach() }
             }
             .buttonStyle(.borderedProminent)
             .tint(model.coaching ? .red : Theme.cyan)
