@@ -87,8 +87,9 @@ struct HomeView: View {
         VStack(spacing: 8) {
             row("Grok", model.grokStatus)
             row("Microphone", model.phase == .listening ? model.micStatus : model.micStatus)
-            row("Glasses", "They play the reply. Speak to the iPhone. The glasses mic is not available to this app.")
+            row("Glasses", model.glassesStatus)
         }
+        .onAppear { model.refreshGlasses() }
     }
 
     private func row(_ title: String, _ detail: String) -> some View {
@@ -159,6 +160,7 @@ struct HomeView: View {
                 }
             }
             Button(model.coaching ? "Stop coaching" : "Start \(model.stance.label)") {
+                model.refreshGlasses()
                 if model.coaching { model.stopAll() } else { model.startCoaching() }
             }
             .buttonStyle(.borderedProminent)

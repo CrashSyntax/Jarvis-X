@@ -14,6 +14,7 @@ final class AppModel {
     var interim = ""
     var grokStatus = "Not checked"
     var micStatus = "Not requested"
+    var glassesStatus = "Checking…"
     var notice: String?
     var hasKey = false
     var coaching = false
@@ -42,6 +43,11 @@ final class AppModel {
         }
         hasKey = KeychainStore.load() != nil
         ready = true
+        refreshGlasses()
+    }
+
+    func refreshGlasses() {
+        glassesStatus = AudioRoute.linkGlasses()
     }
 
     func setStance(_ next: Stance) {
@@ -84,13 +90,12 @@ final class AppModel {
     var handsFreeOn: Bool { handsFree }
 
     func startCoaching() {
-        let topic = coachTopic.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !topic.isEmpty else {
-            notice = "Add a topic first. Coaching needs something to stay on."
-            return
-        }
+        let typed = coachTopic.trimmingCharacters(in: .whitespacesAndNewlines)
+        let topic = typed.isEmpty ? stance.line : typed
+        if typed.isEmpty { coachTopic = topic }
         stopAll()
         coaching = true
+        notice = nil
         let gen = generation
         let started = Date()
         let gap = coachInterval
@@ -104,7 +109,7 @@ final class AppModel {
         Each cue is spoken through a small speaker. One or two short sentences. No markdown, no lists, no stage directions.
         Stay on the topic. Do not repeat a cue you already gave. If the teacher has fixed lines, use only those.
         """
-        coachStatus = limit == 0 ? "On until you stop" : "On for \(Self.span(limit))"
+        coachStatus = "Starting…"
         coachTask = Task { [weak self] in
             guard let self else { return }
             var said: [String] = []
@@ -113,6 +118,7 @@ final class AppModel {
                 let line: String
                 do {
                     self.phase = .thinking
+                    self.coachStatus = "Writing the next cue…"
                     line = try await GrokClient.cue(
                         apiKey: KeychainStore.load() ?? "",
                         system: system,
@@ -121,7 +127,9 @@ final class AppModel {
                     )
                 } catch {
                     if gen == self.generation {
-                        self.notice = (error as? LocalizedError)?.errorDescription ?? "Coaching stopped."
+                        let reason = (error as? LocalizedError)?.errorDescription ?? "Coaching stopped."
+                        self.notice = reason
+                        self.coachStatus = reason
                         self.coaching = false
                     }
                     break
@@ -132,21 +140,28 @@ final class AppModel {
                 self.messages.append(Turn(role: .assistant, text: line))
                 self.trimMessages()
                 self.persist()
+                self.coachStatus = limit == 0 ? "On until you stop" : "On for \(Self.span(limit))"
                 do {
                     try await self.speak(line, gen: gen)
                 } catch {
-                    if gen == self.generation { self.notice = "Coaching stopped. Voice failed." }
+                    if gen == self.generation {
+                        self.notice = "Coaching stopped. Voice failed."
+                        self.coachStatus = "Voice failed."
+                    }
                     break
                 }
                 guard gen == self.generation, self.coaching else { break }
                 if limit > 0, Date().timeIntervalSince(started) >= limit { break }
                 if gap > 0 {
+                    self.coachStatus = "Next cue in \(Self.span(gap))"
                     try? await Task.sleep(nanoseconds: UInt64(gap * 1_000_000_000))
                 }
             }
             if gen == self.generation {
                 self.coaching = false
-                self.coachStatus = "Off"
+                if self.coachStatus == "Starting…" || self.coachStatus.hasPrefix("On") || self.coachStatus.hasPrefix("Next") || self.coachStatus.hasPrefix("Writing") {
+                    self.coachStatus = "Off"
+                }
                 self.phase = .idle
             }
         }

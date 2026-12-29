@@ -16,6 +16,25 @@ enum AudioRoute {
         return preferGlassesMic(session)
     }
 
+    /// Uses the glasses as the speaker when iOS already has them connected.
+    /// The glasses microphone still requires Meta's kit and a verified developer account.
+    static func linkGlasses() -> String {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .spokenAudio, options: [.allowBluetoothA2DP])
+        try? session.setActive(true, options: .notifyOthersOnDeactivation)
+        let outputs = session.currentRoute.outputs
+        let names = outputs.map(\.portName).joined(separator: ", ")
+        let lowered = names.lowercased()
+        let bluetooth = outputs.contains { $0.portType == .bluetoothA2DP || $0.portType == .bluetoothHFP || $0.portType == .bluetoothLE }
+        if lowered.contains("ray") || lowered.contains("meta") || lowered.contains("oakley") {
+            return "Linked. \(names) will play the voice."
+        }
+        if bluetooth {
+            return "Linked to \(names). Speak to the iPhone."
+        }
+        return "Not linked. Pair the glasses in iPhone Bluetooth, then open Jarvis X."
+    }
+
     static func preferGlassesMic(_ session: AVAudioSession = .sharedInstance()) -> String {
         let inputs = session.availableInputs ?? []
         if let headset = inputs.first(where: { $0.portType == .bluetoothHFP }) {
